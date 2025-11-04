@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import "@/App.css";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import axios from "axios";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,13 +9,276 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Receipt, History, Plus, Minus, Trash2, ShoppingCart, IndianRupee, FileText, TrendingUp } from "lucide-react";
+import { Receipt, History, Plus, Minus, Trash2, ShoppingCart, IndianRupee, FileText, TrendingUp, LogOut, Calendar, BarChart3, User } from "lucide-react";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
-const BillingSystem = () => {
+// Auth context
+const getToken = () => localStorage.getItem('auth_token');
+const getUsername = () => localStorage.getItem('username');
+const setAuthData = (token, username) => {
+  localStorage.setItem('auth_token', token);
+  localStorage.setItem('username', username);
+};
+const clearAuthData = () => {
+  localStorage.removeItem('auth_token');
+  localStorage.removeItem('username');
+};
+
+const axiosWithAuth = () => {
+  const token = getToken();
+  return axios.create({
+    headers: token ? { Authorization: `Bearer ${token}` } : {}
+  });
+};
+
+// Login Component
+const LoginPage = ({ onLogin }) => {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    
+    try {
+      const response = await axios.post(`${API}/auth/login`, { username, password });
+      setAuthData(response.data.access_token, response.data.username);
+      toast.success("Login successful!");
+      onLogin();
+    } catch (error) {
+      console.error("Login error:", error);
+      toast.error("Invalid credentials");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="login-container">
+      <div className="login-box">
+        <div className="login-header">
+          <Receipt className="login-icon" />
+          <h1 className="login-title">Military Hotel POS</h1>
+          <p className="login-subtitle">Owner Login</p>
+        </div>
+        
+        <form onSubmit={handleLogin} className="login-form">
+          <div className="form-group">
+            <Label htmlFor="username">Username</Label>
+            <Input
+              id="username"
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="Enter username"
+              required
+              data-testid="login-username-input"
+            />
+          </div>
+          
+          <div className="form-group">
+            <Label htmlFor="password">Password</Label>
+            <Input
+              id="password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter password"
+              required
+              data-testid="login-password-input"
+            />
+          </div>
+          
+          <Button 
+            type="submit" 
+            className="login-btn" 
+            disabled={loading}
+            data-testid="login-submit-btn"
+          >
+            {loading ? "Logging in..." : "Login"}
+          </Button>
+        </form>
+        
+        <div className="login-info">
+          <p className="text-sm text-gray-500">Default credentials: owner / owner123</p>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// Daily Records Component
+const DailyRecordsPage = ({ onBack }) => {
+  const [records, setRecords] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [generating, setGenerating] = useState(false);
+
+  useEffect(() => {
+    fetchRecords();
+  }, []);
+
+  const fetchRecords = async () => {
+    try {
+      const api = axiosWithAuth();
+      const response = await api.get(`${API}/daily-records`);
+      setRecords(response.data);
+      setLoading(false);
+    } catch (error) {
+      console.error("Error fetching records:", error);
+      toast.error("Failed to load daily records");
+      setLoading(false);
+    }
+  };
+
+  const generateTodayRecord = async () => {
+    setGenerating(true);
+    try {
+      const api = axiosWithAuth();
+      const response = await api.post(`${API}/daily-records/generate`);
+      toast.success(response.data.message);
+      fetchRecords();
+    } catch (error) {
+      console.error("Error generating record:", error);
+      toast.error("Failed to generate record");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  if (loading) {
+    return <div className="flex items-center justify-center min-h-screen"><div className="text-xl">Loading...</div></div>;
+  }
+
+  return (
+    <div className="daily-records-container">
+      <div className="records-header">
+        <div className="records-header-content">
+          <div className="header-title">
+            <Calendar className="header-icon" />
+            <div>
+              <h1 className="main-title">Daily Sales Records</h1>
+              <p className="subtitle">Track daily performance & insights</p>
+            </div>
+          </div>
+          <div className="header-actions">
+            <Button 
+              variant="outline" 
+              className="header-btn"
+              onClick={generateTodayRecord}
+              disabled={generating}
+              data-testid="generate-today-record-btn"
+            >
+              <BarChart3 className="w-4 h-4" />
+              {generating ? "Generating..." : "Generate Today's Record"}
+            </Button>
+            <Button 
+              variant="outline" 
+              className="header-btn"
+              onClick={onBack}
+              data-testid="back-to-billing-btn"
+            >
+              Back to Billing
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <div className="records-content">
+        {records.length === 0 ? (
+          <Card className="empty-records">
+            <CardContent className="p-12 text-center">
+              <Calendar className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+              <p className="text-gray-500 text-lg">No daily records yet</p>
+              <p className="text-sm text-gray-400 mt-2">Generate today's record to get started</p>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="records-grid">
+            {records.map(record => (
+              <Card key={record.id} className="record-card" data-testid={`daily-record-${record.date}`}>
+                <CardHeader className="record-card-header">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <CardTitle className="record-date">{record.date}</CardTitle>
+                      <p className="record-timestamp">
+                        Generated: {new Date(record.timestamp).toLocaleString()}
+                      </p>
+                    </div>
+                    <Badge className="revenue-badge">
+                      ₹{record.total_revenue.toFixed(2)}
+                    </Badge>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <div className="record-stats">
+                    <div className="stat-item">
+                      <Receipt className="stat-item-icon" />
+                      <div>
+                        <p className="stat-item-label">Total Bills</p>
+                        <p className="stat-item-value" data-testid={`record-bills-${record.date}`}>{record.total_bills}</p>
+                      </div>
+                    </div>
+                    
+                    <div className="stat-item">
+                      <ShoppingCart className="stat-item-icon" />
+                      <div>
+                        <p className="stat-item-label">Items Sold</p>
+                        <p className="stat-item-value" data-testid={`record-items-${record.date}`}>{record.total_items_sold}</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <Separator className="my-4" />
+
+                  <div className="category-breakdown">
+                    <h4 className="breakdown-title">Category Breakdown</h4>
+                    <div className="category-stats">
+                      <div className="category-item">
+                        <span className="category-label">🟢 Veg:</span>
+                        <span className="category-value" data-testid={`record-veg-${record.date}`}>{record.category_breakdown?.veg || 0} items</span>
+                      </div>
+                      <div className="category-item">
+                        <span className="category-label">🔴 Non-Veg:</span>
+                        <span className="category-value" data-testid={`record-nonveg-${record.date}`}>{record.category_breakdown['non-veg'] || 0} items</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {record.top_selling_items && record.top_selling_items.length > 0 && (
+                    <>
+                      <Separator className="my-4" />
+                      <div className="top-items">
+                        <h4 className="breakdown-title">Top Selling Items</h4>
+                        <div className="top-items-list">
+                          {record.top_selling_items.map((item, idx) => (
+                            <div key={idx} className="top-item" data-testid={`top-item-${record.date}-${idx}`}>
+                              <span className="top-item-rank">{idx + 1}.</span>
+                              <span className="top-item-name">{item.name}</span>
+                              <Badge variant="secondary" className="top-item-qty">{item.quantity} sold</Badge>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// Main Billing System
+const BillingSystem = ({ onLogout, onViewRecords }) => {
   const [menuItems, setMenuItems] = useState([]);
   const [cart, setCart] = useState([]);
   const [bills, setBills] = useState([]);
@@ -25,6 +288,7 @@ const BillingSystem = () => {
   const [showHistory, setShowHistory] = useState(false);
   const [selectedBill, setSelectedBill] = useState(null);
   const GST_RATE = 5;
+  const username = getUsername();
 
   useEffect(() => {
     fetchMenuItems();
@@ -52,7 +316,8 @@ const BillingSystem = () => {
 
   const fetchBills = async () => {
     try {
-      const response = await axios.get(`${API}/bills`);
+      const api = axiosWithAuth();
+      const response = await api.get(`${API}/bills`);
       setBills(response.data);
     } catch (error) {
       console.error("Error fetching bills:", error);
@@ -61,7 +326,8 @@ const BillingSystem = () => {
 
   const fetchStats = async () => {
     try {
-      const response = await axios.get(`${API}/stats`);
+      const api = axiosWithAuth();
+      const response = await api.get(`${API}/stats`);
       setStats(response.data);
     } catch (error) {
       console.error("Error fetching stats:", error);
@@ -220,6 +486,19 @@ const BillingSystem = () => {
             </div>
           </div>
           <div className="header-actions">
+            <div className="user-info">
+              <User className="w-4 h-4" />
+              <span>{username}</span>
+            </div>
+            <Button 
+              variant="outline" 
+              className="header-btn"
+              onClick={onViewRecords}
+              data-testid="view-daily-records-btn"
+            >
+              <Calendar className="w-4 h-4" />
+              Daily Records
+            </Button>
             <Dialog open={showHistory} onOpenChange={setShowHistory}>
               <DialogTrigger asChild>
                 <Button variant="outline" className="header-btn" data-testid="view-history-btn">
@@ -271,6 +550,15 @@ const BillingSystem = () => {
                 </ScrollArea>
               </DialogContent>
             </Dialog>
+            <Button 
+              variant="outline" 
+              className="header-btn logout-btn"
+              onClick={onLogout}
+              data-testid="logout-btn"
+            >
+              <LogOut className="w-4 h-4" />
+              Logout
+            </Button>
           </div>
         </div>
       </div>
@@ -518,12 +806,70 @@ const BillingSystem = () => {
   );
 };
 
+// Main App Component
 function App() {
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [currentView, setCurrentView] = useState('billing'); // 'billing' or 'records'
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    // Check if user is already logged in
+    const token = getToken();
+    if (token) {
+      // Verify token
+      axiosWithAuth().get(`${API}/auth/verify`)
+        .then(() => {
+          setIsAuthenticated(true);
+          setIsLoading(false);
+        })
+        .catch(() => {
+          clearAuthData();
+          setIsAuthenticated(false);
+          setIsLoading(false);
+        });
+    } else {
+      setIsLoading(false);
+    }
+  }, []);
+
+  const handleLogin = () => {
+    setIsAuthenticated(true);
+    setCurrentView('billing');
+  };
+
+  const handleLogout = () => {
+    clearAuthData();
+    setIsAuthenticated(false);
+    setCurrentView('billing');
+    toast.info("Logged out successfully");
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-xl">Loading...</div>
+      </div>
+    );
+  }
+
   return (
     <div className="App">
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<BillingSystem />} />
+          <Route path="/" element={
+            !isAuthenticated ? (
+              <LoginPage onLogin={handleLogin} />
+            ) : currentView === 'billing' ? (
+              <BillingSystem 
+                onLogout={handleLogout} 
+                onViewRecords={() => setCurrentView('records')}
+              />
+            ) : (
+              <DailyRecordsPage 
+                onBack={() => setCurrentView('billing')}
+              />
+            )
+          } />
         </Routes>
       </BrowserRouter>
     </div>
